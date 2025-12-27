@@ -5,8 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TNVS Sudoku Solver</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+        }
+    </script>
     <style>
         /* Hide number input arrows */
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700&display=swap');
+
         input[type=number]::-webkit-inner-spin-button, 
         input[type=number]::-webkit-outer-spin-button { 
             -webkit-appearance: none; 
@@ -15,15 +22,37 @@
         input[type=number] {
             -moz-appearance: textfield;
         }
+        body {
+            font-family: 'Orbitron', sans-serif;
+        }
         .related-cell {
-            background-color: #e0e7ff !important; /* indigo-100 */
+            background-color: rgba(6, 182, 212, 0.15) !important; /* cyan with opacity */
+            box-shadow: inset 0 0 10px rgba(6, 182, 212, 0.1);
         }
         .dark .related-cell {
-            background-color: #374151 !important; /* gray-700 */
+            background-color: rgba(6, 182, 212, 0.15) !important;
         }
         .selected-cell {
-            background-color: #6366f1 !important; /* indigo-500 */
-            color: white !important;
+            background-color: rgba(139, 92, 246, 0.3) !important; /* violet with opacity */
+            box-shadow: 0 0 15px rgba(139, 92, 246, 0.6), inset 0 0 10px rgba(139, 92, 246, 0.4);
+            color: inherit !important;
+            border-color: #8b5cf6 !important;
+        }
+        .system-cell {
+            background-color: rgba(107, 114, 128, 0.1) !important;
+            font-weight: bold;
+        }
+        .dark .system-cell {
+            background-color: rgba(75, 85, 99, 0.4) !important;
+        }
+        .conflict-cell {
+            background-color: rgba(239, 68, 68, 0.2) !important;
+            color: #ef4444 !important;
+            box-shadow: inset 0 0 0 2px rgba(239, 68, 68, 0.5);
+        }
+        .hint-cell {
+            animation: pulse-green 1s ease-in-out;
+            background-color: rgba(16, 185, 129, 0.2) !important;
         }
         @keyframes fadeIn {
             from { opacity: 0; transform: translateY(20px); }
@@ -34,6 +63,11 @@
         }
         .delay-100 { animation-delay: 100ms; }
         .delay-200 { animation-delay: 200ms; }
+        
+        @keyframes pulse-green {
+            0%, 100% { background-color: transparent; }
+            50% { background-color: rgba(16, 185, 129, 0.4); }
+        }
         
         /* Background Animations */
         .blob {
@@ -48,44 +82,199 @@
             33% { transform: translate(30px, -50px) scale(1.1); }
             66% { transform: translate(-20px, 20px) scale(0.9); }
         }
+        
+        /* Cyber Grid Background */
+        .cyber-grid {
+            position: absolute;
+            width: 200%;
+            height: 200%;
+            top: -50%;
+            left: -50%;
+            background-image: 
+                linear-gradient(rgba(99, 102, 241, 0.15) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(99, 102, 241, 0.15) 1px, transparent 1px);
+            background-size: 50px 50px;
+            transform: perspective(500px) rotateX(60deg);
+            animation: grid-move 20s linear infinite;
+            z-index: 0;
+            pointer-events: none;
+        }
+        .dark .cyber-grid {
+            background-image: 
+                linear-gradient(rgba(0, 255, 255, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 255, 255, 0.05) 1px, transparent 1px);
+        }
+        @keyframes grid-move {
+            0% { transform: perspective(500px) rotateX(60deg) translateY(0); }
+            100% { transform: perspective(500px) rotateX(60deg) translateY(50px); }
+        }
+
+        /* Scanner Effect */
+        .scanner-line {
+            position: absolute;
+            width: 100%;
+            height: 40px;
+            background: linear-gradient(to bottom, transparent, rgba(6, 182, 212, 0.5), rgba(6, 182, 212, 0.8), rgba(6, 182, 212, 0.5), transparent);
+            top: -40px;
+            left: 0;
+            z-index: 20;
+            pointer-events: none;
+            opacity: 0;
+        }
+        .scanning .scanner-line {
+            animation: scan-down 1.5s ease-in-out;
+        }
+        @keyframes scan-down {
+            0% { top: -40px; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { top: 100%; opacity: 0; }
+        }
     </style>
 </head>
-<body class="bg-gray-100 dark:bg-gray-900 min-h-screen flex flex-col items-center justify-center font-sans transition-colors duration-300 relative overflow-hidden">
+<body class="bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50 dark:from-black dark:via-black dark:to-gray-900 dark:bg-black h-screen w-screen overflow-hidden font-sans transition-colors duration-300 relative text-gray-800 dark:text-gray-200">
 
+    <canvas id="confetti-canvas" class="fixed inset-0 pointer-events-none z-50"></canvas>
+    <div class="cyber-grid"></div>
     <!-- Animated Background Blobs -->
-    <div class="blob bg-purple-300 dark:bg-purple-900 w-96 h-96 rounded-full top-0 left-0 -translate-x-1/2 -translate-y-1/2"></div>
-    <div class="blob bg-indigo-300 dark:bg-indigo-900 w-96 h-96 rounded-full bottom-0 right-0 translate-x-1/2 translate-y-1/2" style="animation-delay: -2s;"></div>
-    <div class="blob bg-pink-300 dark:bg-pink-900 w-80 h-80 rounded-full top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" style="animation-delay: -4s;"></div>
+    <div class="blob bg-purple-500 dark:bg-purple-600 w-96 h-96 rounded-full top-0 left-0 -translate-x-1/2 -translate-y-1/2 blur-3xl opacity-40 dark:opacity-30"></div>
+    <div class="blob bg-cyan-500 dark:bg-cyan-600 w-96 h-96 rounded-full bottom-0 right-0 translate-x-1/2 translate-y-1/2 blur-3xl opacity-40 dark:opacity-30" style="animation-delay: -2s;"></div>
+    <div class="blob bg-pink-500 dark:bg-fuchsia-600 w-80 h-80 rounded-full top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 blur-3xl opacity-30 dark:opacity-20" style="animation-delay: -4s;"></div>
 
-    <div class="w-full max-w-lg px-4 py-8 animate-fade-in relative z-10">
-        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl overflow-hidden">
-            <div class="p-6 bg-gradient-to-r from-indigo-600 to-purple-600 flex justify-between items-center shadow-md">
+    <div class="flex flex-col lg:flex-row w-full h-full p-4 gap-6 relative z-10 animate-fade-in">
+        
+        <!-- Left Panel: Options & Controls -->
+        <div class="w-full lg:w-1/3 h-full flex flex-col gap-6">
+            <div class="flex-1 bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl border border-gray-200 dark:border-white/10 rounded-2xl shadow-2xl p-8 flex flex-col justify-between ring-1 ring-gray-200 dark:ring-white/10 transition-colors duration-300 relative overflow-hidden">
+                <div class="absolute inset-0 bg-gradient-to-b from-cyan-500/5 to-purple-500/5 pointer-events-none"></div>
+                
+                <!-- Header -->
                 <div>
-                    <p class="text-indigo-100 text-xs font-bold uppercase tracking-widest mb-1">TNVS Official Tools</p>
-                    <h1 class="text-3xl font-extrabold text-white tracking-tight">Sudoku Solver</h1>
+                    <div class="flex justify-between items-start mb-6">
+                        <div>
+                            <p class="text-blue-500 dark:text-cyan-400 text-xs font-bold uppercase tracking-[0.2em] mb-2 dark:drop-shadow-[0_0_5px_rgba(34,211,238,0.8)]">TNVS Official Tool</p>
+                            <h1 class="text-4xl font-extrabold text-gray-900 dark:text-white tracking-tight dark:drop-shadow-[0_0_10px_rgba(255,255,255,0.5)]">Sudoku Solver</h1>
+                        </div>
+                        <button id="theme-toggle" class="p-3 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 transition-all focus:outline-none shadow-sm border border-gray-200 dark:border-gray-700">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="hidden dark:block h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                            </svg>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="block dark:hidden h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                            </svg>
+                        </button>
+                    </div>
+
+                    <!-- Timer -->
+                    <div class="mb-8 p-4 bg-gray-50 dark:bg-black/40 rounded-xl border border-gray-200 dark:border-gray-700/50">
+                        <p class="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Time Elapsed</p>
+                        <div id="timer" class="text-4xl font-mono font-bold text-indigo-600 dark:text-cyan-300 dark:drop-shadow-[0_0_8px_rgba(103,232,249,0.8)]">00:00</div>
+                    </div>
+
+                    <!-- Controls -->
+                    <div class="space-y-6">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Difficulty Level</label>
+                            <select id="difficulty-select" class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white text-sm rounded-xl focus:ring-indigo-500 dark:focus:ring-cyan-500 focus:border-indigo-500 dark:focus:border-cyan-500 block p-3 transition-colors">
+                                <option value="easy">Easy</option>
+                                <option value="medium" selected>Medium</option>
+                                <option value="hard">Hard</option>
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-1 gap-3">
+                            <button id="generate-btn" class="w-full bg-gradient-to-r from-emerald-500 to-emerald-600 dark:from-emerald-600 dark:to-emerald-800 hover:from-emerald-600 hover:to-emerald-700 text-white font-bold py-4 px-6 rounded-xl transition-all duration-200 transform hover:scale-[1.02] focus:outline-none shadow-lg dark:shadow-[0_0_15px_rgba(16,185,129,0.4)] border border-transparent dark:border-emerald-400/20 flex items-center justify-center gap-2">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                                Generate New Puzzle
+                            </button>
+                            <div class="flex gap-3">
+                                <button id="hint-btn" class="flex-1 bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white font-bold py-4 px-6 rounded-xl transition-all duration-200 transform hover:scale-[1.02] focus:outline-none shadow-lg border border-transparent flex items-center justify-center gap-2">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" /></svg>
+                                    Hint
+                                </button>
+                                <button id="check-btn" class="flex-1 bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-600 hover:to-amber-700 text-white font-bold py-4 px-6 rounded-xl transition-all duration-200 transform hover:scale-[1.02] focus:outline-none shadow-lg border border-transparent flex items-center justify-center gap-2">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                    Check
+                                </button>
+                            </div>
+                            <div class="flex gap-3">
+                                <button id="solve-btn" class="flex-1 bg-gradient-to-r from-indigo-500 to-blue-600 dark:from-cyan-600 dark:to-blue-700 hover:from-indigo-600 hover:to-blue-700 text-white font-bold py-4 px-6 rounded-xl transition-all duration-200 transform hover:scale-[1.02] focus:outline-none shadow-lg dark:shadow-[0_0_15px_rgba(6,182,212,0.4)] border border-transparent dark:border-cyan-400/20 flex items-center justify-center gap-2">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+                                    Solve
+                                </button>
+                                <button id="clear-btn" class="flex-1 bg-gradient-to-r from-red-600 via-rose-600 to-red-600 hover:from-red-500 hover:via-rose-500 hover:to-red-500 text-white font-bold py-4 px-6 rounded-xl transition-all duration-200 transform hover:scale-[1.02] focus:outline-none shadow-lg dark:shadow-[0_0_20px_rgba(225,29,72,0.6)] border border-transparent dark:border-red-500/30 flex items-center justify-center gap-2">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                    Clear
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
-                <!-- Timer Display -->
-                <div id="timer" class="text-white text-2xl font-mono font-bold tracking-wider">00:00</div>
+
+                <!-- Footer Status -->
+                <div class="mt-auto pt-6 border-t border-gray-200 dark:border-gray-700/50">
+                    <div class="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+                        <span>System Status: <span class="text-green-500">Online</span></span>
+                        <button id="history-btn" class="flex items-center gap-2 hover:text-indigo-600 dark:hover:text-cyan-400 transition-colors cursor-pointer group">
+                            <span class="hidden group-hover:inline">History</span>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
             </div>
+        </div>
 
-            <div class="p-6">
-                <div id="sudoku-grid" class="grid grid-cols-9 border-2 border-gray-800 dark:border-gray-600 bg-gray-800 dark:bg-gray-600 shadow-lg rounded-sm overflow-hidden">
+        <!-- Right Panel: Game Grid -->
+        <div class="w-full lg:w-2/3 h-full flex flex-col">
+            <div class="flex-1 bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl border border-gray-200 dark:border-white/10 rounded-2xl shadow-2xl p-4 flex flex-col items-center justify-center ring-1 ring-gray-200 dark:ring-white/10 transition-colors duration-300 relative">
+                
+                <div id="sudoku-grid" class="grid grid-cols-9 border-2 border-gray-400 dark:border-cyan-900/50 bg-white dark:bg-black/50 shadow-lg dark:shadow-[0_0_20px_rgba(6,182,212,0.15)] rounded-sm overflow-hidden transition-colors duration-300 w-full max-w-[80vh] aspect-square relative">
                     <!-- Grid generated by JS -->
+                    <div class="scanner-line"></div>
                 </div>
 
-                <div id="status-message" class="h-6 mt-4 text-center text-sm font-medium text-red-500"></div>
+                <div id="status-message" class="h-8 mt-6 text-center text-lg font-medium text-red-500"></div>
+            </div>
+        </div>
 
-                <div class="mt-6 flex gap-3 animate-fade-in delay-200 opacity-0">
-                    <button id="generate-btn" class="flex-1 bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white font-bold py-3 px-4 rounded-xl transition-all duration-200 transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 shadow-lg">
-                        Generate
-                    </button>
-                    <button id="solve-btn" class="flex-1 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white font-bold py-3 px-4 rounded-xl transition-all duration-200 transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 shadow-lg">
-                        Solve
-                    </button>
-                    <button id="clear-btn" class="flex-1 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-200 font-bold py-3 px-4 rounded-xl transition-all duration-200 transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2 shadow-lg">
-                        Clear
+    </div>
+
+    <!-- History Modal -->
+    <div id="history-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div id="history-modal-content" class="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden ring-1 ring-gray-200 dark:ring-white/10 transform transition-all duration-300 scale-95 opacity-0">
+            <div class="p-6 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50">
+                <h3 class="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-indigo-500 dark:text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    Game History
+                </h3>
+                <div class="flex items-center gap-4">
+                    <button id="clear-history-btn" class="text-sm font-semibold text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 transition-colors">Clear History</button>
+                    <button id="close-history-btn" class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
                     </button>
                 </div>
+            </div>
+            <div id="history-list" class="p-4 max-h-[60vh] overflow-y-auto space-y-3 bg-white dark:bg-gray-900">
+                <!-- History items will be injected here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Confirmation Modal -->
+    <div id="confirmation-modal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+        <div id="confirmation-modal-content" class="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden ring-1 ring-gray-200 dark:ring-white/10 transform transition-all duration-300 scale-95 opacity-0 p-6 text-center">
+            <div class="mb-4 text-red-500 dark:text-red-400 flex justify-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+            </div>
+            <h3 class="text-xl font-bold text-gray-900 dark:text-white mb-2">Clear History?</h3>
+            <p class="text-gray-500 dark:text-gray-400 mb-6">Are you sure you want to delete all game history? This action cannot be undone.</p>
+            <div class="flex gap-3 justify-center">
+                <button id="cancel-confirm-btn" class="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-800 text-gray-800 dark:text-gray-200 font-semibold hover:bg-gray-300 dark:hover:bg-gray-700 transition-colors">Cancel</button>
+                <button id="confirm-clear-btn" class="px-4 py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white font-semibold transition-colors shadow-lg shadow-red-500/30">Yes, Clear It</button>
             </div>
         </div>
     </div>
@@ -97,10 +286,59 @@
             const generateBtn = document.getElementById('generate-btn');
             const solveBtn = document.getElementById('solve-btn');
             const clearBtn = document.getElementById('clear-btn');
+            const hintBtn = document.getElementById('hint-btn');
+            const checkBtn = document.getElementById('check-btn');
             const statusMsg = document.getElementById('status-message');
+            const difficultySelect = document.getElementById('difficulty-select');
+            const themeToggle = document.getElementById('theme-toggle');
+            const historyBtn = document.getElementById('history-btn');
+            const historyModal = document.getElementById('history-modal');
+            const closeHistoryBtn = document.getElementById('close-history-btn');
+            const clearHistoryBtn = document.getElementById('clear-history-btn');
+            const historyList = document.getElementById('history-list');
+            const historyModalContent = document.getElementById('history-modal-content');
+            const confirmationModal = document.getElementById('confirmation-modal');
+            const confirmationModalContent = document.getElementById('confirmation-modal-content');
+            const cancelConfirmBtn = document.getElementById('cancel-confirm-btn');
+            const confirmClearBtn = document.getElementById('confirm-clear-btn');
+            const confettiCanvas = document.getElementById('confetti-canvas');
             const inputs = [];
             let timerInterval;
             let seconds = 0;
+            let selectedCellIndex = -1;
+            let solution = [];
+            let history = JSON.parse(localStorage.getItem('sudoku_history')) || [];
+            
+            // Sound Effects System
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            
+            function playSound(type) {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                
+                const now = audioCtx.currentTime;
+                
+                if (type === 'click') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(600, now);
+                    osc.frequency.exponentialRampToValueAtTime(300, now + 0.1);
+                    gain.gain.setValueAtTime(0.05, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                    osc.start(now);
+                    osc.stop(now + 0.1);
+                } else if (type === 'scan') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(100, now);
+                    osc.frequency.linearRampToValueAtTime(800, now + 0.5);
+                    gain.gain.setValueAtTime(0.02, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.5);
+                    osc.start(now);
+                    osc.stop(now + 0.5);
+                }
+            }
 
             // Initialize Grid
             for (let i = 0; i < 81; i++) {
@@ -108,7 +346,7 @@
                 input.type = 'text';
                 input.inputMode = 'numeric';
                 input.maxLength = 1;
-                input.className = 'w-full aspect-square text-center text-xl font-bold bg-white dark:bg-gray-800 text-gray-800 dark:text-white outline-none border border-gray-300 dark:border-gray-600 transition-colors cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700';
+                input.className = 'w-full aspect-square text-center text-xl font-bold bg-gray-50 dark:bg-gray-900/40 text-gray-900 dark:text-cyan-400 outline-none border border-gray-300 dark:border-gray-700/50 transition-all cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800/60 dark:hover:shadow-[0_0_10px_rgba(6,182,212,0.2)] focus:bg-white dark:focus:bg-gray-800/80 focus:text-indigo-600 dark:focus:text-cyan-300';
                 input.dataset.index = i;
                 
                 // Add thicker borders for 3x3 subgrids
@@ -116,10 +354,10 @@
                 const col = i % 9;
 
                 if (col === 2 || col === 5) {
-                    input.classList.add('border-r-2', 'border-r-gray-800', 'dark:border-r-gray-400');
+                    input.classList.add('border-r-2', 'border-r-gray-800', 'dark:border-r-cyan-700/50');
                 }
                 if (row === 2 || row === 5) {
-                    input.classList.add('border-b-2', 'border-b-gray-800', 'dark:border-b-gray-400');
+                    input.classList.add('border-b-2', 'border-b-gray-800', 'dark:border-b-cyan-700/50');
                 }
 
                 // Input validation
@@ -130,10 +368,14 @@
                     }
                     statusMsg.textContent = ''; // Clear error on input
                     highlightRelated(i);
+                    e.target.classList.remove('conflict-cell');
+                    playSound('click');
                 });
 
                 input.addEventListener('focus', () => {
+                    selectedCellIndex = i;
                     highlightRelated(i);
+                    playSound('click');
                 });
 
                 // Arrow key navigation
@@ -155,6 +397,42 @@
                 inputs.push(input);
                 grid.appendChild(input);
             }
+            
+            // Keyboard Shortcuts
+            document.addEventListener('keydown', (e) => {
+                if (e.target.tagName === 'INPUT') return;
+                if (e.key.toLowerCase() === 'h') hintBtn.click();
+                if (e.key.toLowerCase() === 'c') clearBtn.click();
+                if (e.key.toLowerCase() === 's') solveBtn.click();
+                if (e.key.toLowerCase() === 'n') generateBtn.click();
+                if (e.key.toLowerCase() === 'k') checkBtn.click();
+            });
+
+            // Theme Toggle Logic
+            function setTheme(isDark) {
+                if (isDark) {
+                    document.documentElement.classList.add('dark');
+                    localStorage.setItem('theme', 'dark');
+                } else {
+                    document.documentElement.classList.remove('dark');
+                    localStorage.setItem('theme', 'light');
+                }
+            }
+
+            // Check saved theme or system preference
+            const savedTheme = localStorage.getItem('theme');
+            const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            
+            if (savedTheme === 'dark' || (!savedTheme && systemDark)) {
+                setTheme(true);
+            } else {
+                setTheme(false);
+            }
+
+            themeToggle.addEventListener('click', () => {
+                const isDark = document.documentElement.classList.contains('dark');
+                setTheme(!isDark);
+            });
 
             function highlightRelated(index) {
                 // Clear previous highlights
@@ -220,6 +498,11 @@
 
                 solveBtn.disabled = true;
                 solveBtn.textContent = 'Solving...';
+                
+                // Trigger scanning effect
+                grid.classList.add('scanning');
+                playSound('scan');
+                setTimeout(() => grid.classList.remove('scanning'), 1500);
 
                 // Use setTimeout to allow UI to update before heavy computation
                 setTimeout(() => {
@@ -234,29 +517,48 @@
                             }
                         }
                         statusMsg.textContent = `Solved successfully in ${(endTime - startTime).toFixed(2)} ms!`;
-                        statusMsg.className = "h-6 mt-4 text-center text-sm font-medium text-green-500";
+                        statusMsg.className = "h-6 mt-4 text-center text-sm font-medium text-emerald-600 dark:text-emerald-400 dark:drop-shadow-[0_0_5px_rgba(52,211,153,0.8)]";
+                        startConfetti();
                     } else {
                         statusMsg.textContent = "No solution exists.";
                         statusMsg.className = "h-6 mt-4 text-center text-sm font-medium text-red-500";
                     }
                     solveBtn.disabled = false;
                     solveBtn.textContent = 'Solve';
-                }, 50);
+                }, 600); // Delay slightly to let scan start
             });
 
             clearBtn.addEventListener('click', () => {
-                inputs.forEach(inp => inp.value = '');
-                statusMsg.textContent = '';
                 inputs.forEach(inp => {
-                    inp.classList.remove('related-cell', 'selected-cell');
+                    if (!inp.readOnly) {
+                        inp.value = '';
+                    }
+                    inp.classList.remove('related-cell', 'selected-cell', 'conflict-cell');
                 });
+                statusMsg.textContent = '';
+                selectedCellIndex = -1;
                 stopTimer();
                 timerDisplay.textContent = "00:00";
-                inputs[0].focus();
+                playSound('click');
             });
 
             generateBtn.addEventListener('click', () => {
-                clearBtn.click();
+                // Full reset for new game
+                inputs.forEach(inp => {
+                    inp.value = '';
+                    inp.readOnly = false;
+                    inp.classList.remove('system-cell', 'conflict-cell', 'related-cell', 'selected-cell', 'hint-cell');
+                });
+                statusMsg.textContent = '';
+                selectedCellIndex = -1;
+                stopTimer();
+                timerDisplay.textContent = "00:00";
+                
+                // Trigger scanning effect
+                grid.classList.add('scanning');
+                playSound('scan');
+                setTimeout(() => grid.classList.remove('scanning'), 1500);
+
                 startTimer();
                 const board = Array.from({ length: 9 }, () => Array(9).fill(0));
                 
@@ -267,20 +569,116 @@
                 
                 // Solve the rest to get a complete valid board
                 solve(board);
+                solution = board.map(row => [...row]);
                 
                 // Remove digits to create puzzle
-                removeDigits(board, 40); // Remove 40 digits for medium difficulty
+                let removeCount = 40;
+                const difficulty = difficultySelect.value;
+                if (difficulty === 'easy') removeCount = 30;
+                if (difficulty === 'hard') removeCount = 55;
+
+                removeDigits(board, removeCount);
+
+                // Save to history
+                const gameRecord = {
+                    id: Date.now(),
+                    date: new Date().toLocaleString(),
+                    difficulty: difficulty,
+                    initialBoard: board.map(row => [...row]),
+                    solution: solution.map(row => [...row])
+                };
+                history.unshift(gameRecord);
+                if (history.length > 20) history.pop();
+                localStorage.setItem('sudoku_history', JSON.stringify(history));
                 
                 // Render
                 for (let i = 0; i < 9; i++) {
                     for (let j = 0; j < 9; j++) {
                         if (board[i][j] !== 0) {
                             inputs[i * 9 + j].value = board[i][j];
+                            inputs[i * 9 + j].readOnly = true;
+                            inputs[i * 9 + j].classList.add('system-cell');
                         }
                     }
                 }
                 statusMsg.textContent = "New puzzle generated!";
-                statusMsg.className = "h-6 mt-4 text-center text-sm font-medium text-blue-500";
+                statusMsg.className = "h-6 mt-4 text-center text-sm font-medium text-blue-600 dark:text-cyan-400 dark:drop-shadow-[0_0_5px_rgba(34,211,238,0.8)]";
+            });
+
+            hintBtn.addEventListener('click', () => {
+                if (selectedCellIndex === -1) {
+                    statusMsg.textContent = "Please select a cell to get a hint!";
+                    statusMsg.className = "h-8 mt-6 text-center text-lg font-medium text-red-500";
+                    return;
+                }
+
+                // Read current board
+                const board = [];
+                const emptyIndices = [];
+                for (let i = 0; i < 9; i++) {
+                    const row = [];
+                    for (let j = 0; j < 9; j++) {
+                        const val = inputs[i * 9 + j].value;
+                        if (val === '') emptyIndices.push(i * 9 + j);
+                        row.push(val === '' ? 0 : parseInt(val));
+                    }
+                    board.push(row);
+                }
+
+                if (inputs[selectedCellIndex].value !== '') {
+                    statusMsg.textContent = "Selected cell is already filled!";
+                    statusMsg.className = "h-8 mt-6 text-center text-lg font-medium text-red-500";
+                    return;
+                }
+
+                // Solve a copy to find a valid number
+                if (solve(board)) {
+                    // const randomIdx = emptyIndices[Math.floor(Math.random() * emptyIndices.length)];
+                    const targetIdx = selectedCellIndex;
+                    const row = Math.floor(targetIdx / 9);
+                    const col = targetIdx % 9;
+                    
+                    const input = inputs[targetIdx];
+                    input.value = board[row][col];
+                    input.classList.add('hint-cell');
+                    setTimeout(() => input.classList.remove('hint-cell'), 1000);
+                    
+                    input.classList.remove('conflict-cell');
+                    playSound('click');
+                } else {
+                    statusMsg.textContent = "No solution found for current state!";
+                    statusMsg.className = "h-6 mt-4 text-center text-sm font-medium text-red-500";
+                }
+            });
+            
+            checkBtn.addEventListener('click', () => {
+                if (solution.length === 0) {
+                    statusMsg.textContent = "Generate a puzzle first!";
+                    statusMsg.className = "h-8 mt-6 text-center text-lg font-medium text-red-500";
+                    return;
+                }
+                
+                let isCorrect = true;
+                inputs.forEach((input, index) => {
+                    input.classList.remove('conflict-cell');
+                    if (input.value !== '') {
+                        const row = Math.floor(index / 9);
+                        const col = index % 9;
+                        if (parseInt(input.value) !== solution[row][col]) {
+                            input.classList.add('conflict-cell');
+                            isCorrect = false;
+                        }
+                    }
+                });
+                
+                if (isCorrect) {
+                    statusMsg.textContent = "Everything looks good so far!";
+                    statusMsg.className = "h-8 mt-6 text-center text-lg font-medium text-green-500";
+                } else {
+                    statusMsg.textContent = "Found some errors!";
+                    statusMsg.className = "h-8 mt-6 text-center text-lg font-medium text-red-500";
+                }
+                playSound('click');
             });
 
             function fillBox(board, row, col) {
@@ -360,6 +758,193 @@
                 }
                 return true;
             }
+
+            function checkConflicts() {
+                const board = [];
+                for (let i = 0; i < 9; i++) {
+                    const row = [];
+                    for (let j = 0; j < 9; j++) {
+                        const val = inputs[i * 9 + j].value;
+                        row.push(val === '' ? 0 : parseInt(val));
+                    }
+                    board.push(row);
+                }
+
+                inputs.forEach(inp => inp.classList.remove('conflict-cell'));
+
+                for (let i = 0; i < 9; i++) {
+                    for (let j = 0; j < 9; j++) {
+                        if (board[i][j] !== 0) {
+                            if (hasConflict(board, i, j, board[i][j])) {
+                                inputs[i * 9 + j].classList.add('conflict-cell');
+                            }
+                        }
+                    }
+                }
+            }
+
+            function hasConflict(board, row, col, num) {
+                // Check row
+                for (let j = 0; j < 9; j++) {
+                    if (j !== col && board[row][j] === num) return true;
+                }
+                // Check col
+                for (let i = 0; i < 9; i++) {
+                    if (i !== row && board[i][col] === num) return true;
+                }
+                // Check box
+                const startRow = Math.floor(row / 3) * 3;
+                const startCol = Math.floor(col / 3) * 3;
+                for (let i = 0; i < 3; i++) {
+                    for (let j = 0; j < 3; j++) {
+                        const r = startRow + i;
+                        const c = startCol + j;
+                        if ((r !== row || c !== col) && board[r][c] === num) return true;
+                    }
+                }
+                return false;
+            }
+
+            function startConfetti() {
+                const ctx = confettiCanvas.getContext('2d');
+                confettiCanvas.width = window.innerWidth;
+                confettiCanvas.height = window.innerHeight;
+                
+                const particles = [];
+                const colors = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899'];
+                
+                for(let i=0; i<200; i++) {
+                    particles.push({
+                        x: Math.random() * confettiCanvas.width,
+                        y: Math.random() * confettiCanvas.height - confettiCanvas.height,
+                        color: colors[Math.floor(Math.random() * colors.length)],
+                        size: Math.random() * 5 + 5,
+                        speedY: Math.random() * 3 + 2,
+                        speedX: Math.random() * 2 - 1,
+                    });
+                }
+                
+                function animate() {
+                    ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+                    particles.forEach(p => { p.y += p.speedY; p.x += p.speedX; ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, p.size, p.size); });
+                    if (particles.some(p => p.y < confettiCanvas.height)) requestAnimationFrame(animate);
+                }
+                animate();
+            }
+
+            // History Functions
+            function renderHistory() {
+                historyList.innerHTML = '';
+                if (history.length === 0) {
+                    historyList.innerHTML = '<div class="text-center text-gray-500 dark:text-gray-400 py-8 flex flex-col items-center"><svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 mb-3 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg><p>No game history yet.</p></div>';
+                    return;
+                }
+                history.forEach((game) => {
+                    const item = document.createElement('div');
+                    item.className = 'p-4 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-200 dark:border-gray-700 hover:border-indigo-500 dark:hover:border-cyan-500 cursor-pointer transition-all flex justify-between items-center group hover:shadow-md';
+                    item.innerHTML = `
+                        <div>
+                            <div class="flex items-center gap-2 mb-1">
+                                <span class="px-2 py-0.5 rounded text-xs font-bold uppercase ${game.difficulty === 'easy' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : game.difficulty === 'medium' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'}">${game.difficulty}</span>
+                                <span class="text-xs text-gray-400 dark:text-gray-500">#${game.id.toString().slice(-4)}</span>
+                            </div>
+                            <p class="text-xs text-gray-500 dark:text-gray-400">${game.date}</p>
+                        </div>
+                        <div class="text-indigo-500 dark:text-cyan-400 opacity-0 group-hover:opacity-100 transition-opacity transform translate-x-2 group-hover:translate-x-0">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                        </div>
+                    `;
+                    item.addEventListener('click', () => loadGame(game));
+                    historyList.appendChild(item);
+                });
+            }
+
+            function loadGame(game) {
+                closeHistoryModal();
+                
+                // Reset UI
+                inputs.forEach(inp => {
+                    inp.value = '';
+                    inp.readOnly = false;
+                    inp.classList.remove('system-cell', 'conflict-cell', 'related-cell', 'selected-cell', 'hint-cell');
+                });
+                statusMsg.textContent = 'Solved puzzle loaded from history';
+                statusMsg.className = "h-8 mt-6 text-center text-lg font-medium text-blue-500 dark:text-cyan-400";
+                selectedCellIndex = -1;
+                stopTimer();
+                timerDisplay.textContent = "00:00";
+                
+                // Restore state
+                solution = game.solution;
+                const initialBoard = game.initialBoard;
+                
+                // Render board with solution
+                for (let i = 0; i < 9; i++) {
+                    for (let j = 0; j < 9; j++) {
+                        inputs[i * 9 + j].value = solution[i][j];
+                        if (initialBoard[i][j] !== 0) {
+                            inputs[i * 9 + j].readOnly = true;
+                            inputs[i * 9 + j].classList.add('system-cell');
+                        }
+                    }
+                }
+                
+                playSound('scan');
+            }
+
+            function closeHistoryModal() {
+                historyModalContent.classList.remove('scale-100', 'opacity-100');
+                historyModalContent.classList.add('scale-95', 'opacity-0');
+                setTimeout(() => historyModal.classList.add('hidden'), 300);
+            }
+
+            historyBtn.addEventListener('click', () => {
+                renderHistory();
+                historyModal.classList.remove('hidden');
+                setTimeout(() => {
+                    historyModalContent.classList.remove('scale-95', 'opacity-0');
+                    historyModalContent.classList.add('scale-100', 'opacity-100');
+                }, 10);
+            });
+
+            closeHistoryBtn.addEventListener('click', closeHistoryModal);
+            historyModal.addEventListener('click', (e) => {
+                if (e.target === historyModal) closeHistoryModal();
+            });
+
+            function showConfirmationModal() {
+                confirmationModal.classList.remove('hidden');
+                setTimeout(() => {
+                    confirmationModalContent.classList.remove('scale-95', 'opacity-0');
+                    confirmationModalContent.classList.add('scale-100', 'opacity-100');
+                }, 10);
+            }
+
+            function closeConfirmationModal() {
+                confirmationModalContent.classList.remove('scale-100', 'opacity-100');
+                confirmationModalContent.classList.add('scale-95', 'opacity-0');
+                setTimeout(() => confirmationModal.classList.add('hidden'), 300);
+            }
+
+            clearHistoryBtn.addEventListener('click', () => {
+                showConfirmationModal();
+            });
+
+            cancelConfirmBtn.addEventListener('click', closeConfirmationModal);
+
+            confirmClearBtn.addEventListener('click', () => {
+                history = [];
+                localStorage.removeItem('sudoku_history');
+                renderHistory();
+                closeConfirmationModal();
+            });
+
+            confirmationModal.addEventListener('click', (e) => {
+                if (e.target === confirmationModal) closeConfirmationModal();
+            });
         });
     </script>
 </body>
